@@ -18,9 +18,16 @@ RUN --mount=type=bind,target=/repo \
 RUN pnpm --filter server build && pnpm --filter web build
 
 FROM node:22-alpine
+# 可选：构建时指定版本安装 Codex CLI，登录凭据只放在运行时数据卷里
+ARG CODEX_CLI_VERSION
+RUN if [ -n "$CODEX_CLI_VERSION" ]; then \
+      npm install -g --no-audit --no-fund "@openai/codex@$CODEX_CLI_VERSION" && \
+      codex --version && npm cache clean --force; \
+    fi
 WORKDIR /app
 ENV NODE_ENV=production \
     DATA_DIR=/data \
+    CODEX_HOME=/data/codex \
     WEB_DIST=/app/web \
     PORT=8787
 COPY --from=build /src/server/dist ./dist

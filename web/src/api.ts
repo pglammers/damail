@@ -516,7 +516,7 @@ export type NotifyDelivery = ChannelDelivery & {
 
 export type AiEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
-export type AiProvider = 'anthropic' | 'openai' | 'openai-responses';
+export type AiProvider = 'anthropic' | 'openai' | 'openai-responses' | 'codex';
 
 /** 美元 / 百万 tokens */
 export type ModelPrice = { input: number; output: number; cacheRead?: number | null; cacheWrite?: number | null };

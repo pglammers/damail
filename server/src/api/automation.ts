@@ -140,6 +140,7 @@ async function channelNames() {
 
 /** 表单里尚未保存的渠道：没填 Key 时用同 id 已保存渠道的 Key，敏感请求头维持原值 */
 async function draftChannel(input: z.infer<typeof aiChannelInput>) {
+  if (input.provider === 'codex') return { ...input, apiKey: null, baseUrl: null, headers: {}, prices: {} };
   const saved = (await getAiSettings()).channels.find((ch) => ch.id === input.id);
   return {
     ...input,

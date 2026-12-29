@@ -14,6 +14,7 @@ import { RetryableError } from './jobs.js';
 import { parseRetryAfter, RateLimitError } from './ai-limit.js';
 import { getSystemLocale, L, t } from '../i18n/index.js';
 import { CATEGORIES, categoryLines, categoryName, prompt } from './catalog.js';
+import { codexModels, codexText } from './codex.js';
 import { TZ } from './reports.js';
 
 export { CATEGORIES } from './catalog.js';
@@ -24,7 +25,7 @@ export const categoryLabel = (c: string | null | undefined) => (c ? categoryName
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Effort = (typeof EFFORTS)[number];
 
-export const AI_PROVIDERS = ['anthropic', 'openai', 'openai-responses'] as const;
+export const AI_PROVIDERS = ['anthropic', 'openai', 'openai-responses', 'codex'] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 /** 模型单价，美元 / 百万 tokens；缓存单价为空时按输入单价算 */
@@ -235,6 +236,8 @@ export async function saveAiSettings(
   const translate = secondary(next.translateChannelId, next.translateModel);
   const current = await getAiSettings();
   const channels: StoredChannel[] = next.channels.map(({ apiKey, headers, ...ch }) => {
+    // 改成 CLI 后不保留原渠道的地址、密钥、请求头和 API 定价。
+    if (ch.provider === 'codex') return { ...ch, baseUrl: null, prices: {}, priceRate: 1 };
     const existing = current.channels.find((c) => c.id === ch.id);
     const key = apiKey === undefined ? (existing?.apiKey ?? null) : apiKey || null;
     const mergedHeaders = mergeChannelHeaders(headers, existing?.headers ?? {});
@@ -362,10 +365,12 @@ export function publicAiSettings(s: AiSettings) {
   };
 }
 
-/** 从上游拉取可用模型：Anthropic 用 Models API，OpenAI 兼容接口用 GET {baseUrl}/models */
+/** 从上游拉取可用模型：Codex CLI 用 model/list，Anthropic 用 Models API，OpenAI 兼容接口用 GET {baseUrl}/models */
 export async function fetchUpstreamModels(c: Pick<AiChannel, 'provider' | 'baseUrl' | 'apiKey'> & { headers?: Record<string, string> }): Promise<string[]> {
   let ids: string[] = [];
-  if (c.provider === 'anthropic') {
+  if (c.provider === 'codex') {
+    ids = await codexModels();
+  } else if (c.provider === 'anthropic') {
     const client = anthropicClient(c, { session: 'models' });
     try {
       for await (const m of client.models.list({ limit: 100 })) ids.push(m.id);
@@ -747,6 +752,7 @@ async function openaiResponses(c: AiConfig, system: string, user: string, json: 
 }
 
 function openaiText(c: AiConfig, system: string, user: string, json: boolean, purpose: AiPurpose): Promise<string> {
+  if (c.provider === 'codex') return trackAi(c, purpose, (usage) => codexText(c, system, user, usage));
   return c.provider === 'openai-responses' ? openaiResponses(c, system, user, json, purpose) : chatCompletions(c, system, user, json, purpose);
 }
 

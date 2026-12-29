@@ -129,10 +129,12 @@ function ChannelState({ s }: { s: AiChannelStatus | undefined }) {
   );
 }
 
-const isOpenAI = (p?: AiProvider) => p === 'openai' || p === 'openai-responses';
+const usesOpenAIEffort = (p?: AiProvider) => p === 'openai' || p === 'openai-responses' || p === 'codex';
 
-const providerLabel = (p: AiProvider) =>
-  p === 'anthropic' ? 'Anthropic' : p === 'openai-responses' ? t.aiSettings.openaiResponses : t.aiSettings.openaiCompat;
+const providerLabel = (p: AiProvider) => {
+  if (p === 'codex') return 'Codex CLI';
+  return p === 'anthropic' ? 'Anthropic' : p === 'openai-responses' ? t.aiSettings.openaiResponses : t.aiSettings.openaiCompat;
+};
 
 const newId = () => Math.random().toString(36).slice(2, 10);
 
@@ -166,7 +168,7 @@ function ModelInput(props: AutoCompleteProps<string, { value: string; label: str
 
 // OpenAI 兼容接口的 reasoning_effort 一般只认 low / medium / high
 const effortOptions = (provider: AiProvider) =>
-  (provider === 'anthropic' ? (['low', 'medium', 'high', 'xhigh', 'max'] as const) : (['low', 'medium', 'high'] as const)).map((v) => ({
+  (provider === 'anthropic' || provider === 'codex' ? (['low', 'medium', 'high', 'xhigh', 'max'] as const) : (['low', 'medium', 'high'] as const)).map((v) => ({
     value: v,
     label: t.assistant.effort[v as AiEffort],
   }));
@@ -259,19 +261,20 @@ function ChannelModal({ channel, onCancel, onOk }: { channel: ChannelDraft; onCa
       const val = row?.value?.trim();
       if (k && val) headers[k] = val;
     }
+    const codex = v.provider === 'codex';
     return {
       ...channel,
       name: v.name?.trim() ?? '',
       provider: v.provider,
-      baseUrl: v.baseUrl?.trim() || null,
-      headers,
+      baseUrl: codex ? null : v.baseUrl?.trim() || null,
+      headers: codex ? {} : headers,
       models: v.models ?? [],
       modelsSyncedAt: syncedAt,
-      prices,
-      priceRate: v.priceRate ?? 1,
+      prices: codex ? {} : prices,
+      priceRate: codex ? 1 : v.priceRate ?? 1,
       concurrency: v.concurrency || null,
       // 输入框里还是遮盖值表示没改
-      apiKey: (v.apiKey?.trim() !== channel.apiKeyHint && v.apiKey?.trim()) || (clearKey ? '' : undefined),
+      apiKey: codex ? '' : (v.apiKey?.trim() !== channel.apiKeyHint && v.apiKey?.trim()) || (clearKey ? '' : undefined),
     };
   };
 
@@ -323,8 +326,14 @@ function ChannelModal({ channel, onCancel, onOk }: { channel: ChannelDraft; onCa
     { value: 'anthropic', label: 'Anthropic Claude' },
     { value: 'openai', label: t.aiSettings.openaiCompatApi },
     { value: 'openai-responses', label: t.aiSettings.openaiResponsesApi },
+    { value: 'codex', label: 'Codex CLI' },
   ];
   const onProviderChange = (v: AiProvider) => {
+    if (v === 'codex') {
+      if (!form.getFieldValue('concurrency')) form.setFieldValue('concurrency', 1);
+      // 卸下 HTTP 渠道未填写完的请求头，避免隐藏字段阻止保存和同步。
+      form.resetFields(['headersList']);
+    }
     // 换服务商后原来的模型列表多半不通用
     if (v !== channel.provider) form.setFieldValue('models', []);
     else form.setFieldValue('models', channel.models);
@@ -372,7 +381,13 @@ function ChannelModal({ channel, onCancel, onOk }: { channel: ChannelDraft; onCa
             <Segmented options={providerOptions} onChange={(v) => onProviderChange(v as AiProvider)} />
           )}
         </Form.Item>
+        {provider === 'codex' && (
+          <Form.Item label={t.aiSettings.codexLogin}>
+            <Typography.Text type="secondary">{t.aiSettings.codexHelp}</Typography.Text>
+          </Form.Item>
+        )}
         <Form.Item
+          hidden={provider === 'codex'}
           name="baseUrl"
           label="Base URL"
           extra={
@@ -382,7 +397,7 @@ function ChannelModal({ channel, onCancel, onOk }: { channel: ChannelDraft; onCa
                 ? t.aiSettings.baseUrlOpenaiResponses
                 : t.aiSettings.baseUrlOpenai
           }
-          rules={[{ required: isOpenAI(provider), message: t.aiSettings.baseUrlRequired }]}
+          rules={[{ required: provider === 'openai' || provider === 'openai-responses', message: t.aiSettings.baseUrlRequired }]}
         >
           <Input
             placeholder={
@@ -390,7 +405,7 @@ function ChannelModal({ channel, onCancel, onOk }: { channel: ChannelDraft; onCa
             }
           />
         </Form.Item>
-        <Form.Item label="API Key" tooltip={tip(t.aiSettings.keyTip)}>
+        <Form.Item hidden={provider === 'codex'} label="API Key" tooltip={tip(t.aiSettings.keyTip)}>
           <Space.Compact style={{ width: '100%' }}>
             <Form.Item name="apiKey" noStyle>
               <Input
@@ -414,7 +429,7 @@ function ChannelModal({ channel, onCancel, onOk }: { channel: ChannelDraft; onCa
             )}
           </Space.Compact>
         </Form.Item>
-        <Form.Item label={t.aiSettings.headers} tooltip={tip(t.aiSettings.headersTip)} extra={t.aiSettings.headersExtra}>
+        <Form.Item hidden={provider === 'codex'} label={t.aiSettings.headers} tooltip={tip(t.aiSettings.headersTip)} extra={t.aiSettings.headersExtra}>
           <Form.List name="headersList">
             {(fields, { add, remove }) => (
               <Flex vertical gap={8}>
@@ -502,7 +517,7 @@ function ChannelModal({ channel, onCancel, onOk }: { channel: ChannelDraft; onCa
             ]}
           />
         </Form.Item>
-        <Form.Item label={t.aiSettings.prices} extra={t.aiSettings.pricesExtra} style={{ marginBottom: 0 }}>
+        <Form.Item hidden={provider === 'codex'} label={t.aiSettings.prices} extra={t.aiSettings.pricesExtra} style={{ marginBottom: 0 }}>
           <Flex gap={8} align="center" wrap style={{ marginBottom: 8 }}>
             <Typography.Text>{t.aiSettings.rate}</Typography.Text>
             <Form.Item name="priceRate" noStyle>
@@ -666,7 +681,7 @@ export function AiSettingsPage() {
     if (!model) return message.warning(t.aiSettings.pickModelFirst);
     // 和服务端一致：OpenAI 只有默认渠道能设置强度，没设置时翻译也不发送
     const openaiEffort = ch.id === v.channelId ? v.openaiEffort || null : null;
-    const defaultEffort = isOpenAI(ch.provider) ? openaiEffort : v.effort;
+    const defaultEffort = usesOpenAIEffort(ch.provider) ? openaiEffort : v.effort;
     const effort = which === 'assistant' ? v.assistantEffort || null : which === 'translate' ? defaultEffort && 'low' : defaultEffort;
     setTesting(which);
     setTest(null);
@@ -707,6 +722,7 @@ export function AiSettingsPage() {
   const s = settings.data!;
 
   const keyStatus = (ch: ChannelDraft) => {
+    if (ch.provider === 'codex') return <Typography.Text type="secondary">{t.aiSettings.codexLogin}</Typography.Text>;
     if (ch.apiKey === '') return <Typography.Text type="warning">{t.aiSettings.willClear}</Typography.Text>;
     if (ch.apiKey) return <Typography.Text type="warning">{t.aiSettings.modified}</Typography.Text>;
     if (ch.hasApiKey)
@@ -815,8 +831,10 @@ export function AiSettingsPage() {
                     key: 'baseUrl',
                     ellipsis: true,
                     render: (_, ch) =>
-                      ch.baseUrl ?? (
-                        <Typography.Text type="secondary">{ch.provider === 'anthropic' ? t.aiSettings.official : t.aiSettings.notFilled}</Typography.Text>
+                      ch.provider === 'codex' ? (
+                        '—'
+                      ) : (
+                        ch.baseUrl ?? <Typography.Text type="secondary">{ch.provider === 'anthropic' ? t.aiSettings.official : t.aiSettings.notFilled}</Typography.Text>
                       ),
                   },
                   {
@@ -825,6 +843,7 @@ export function AiSettingsPage() {
                     width: 110,
                     render: (_, ch) => {
                       if (!ch.models.length) return <Typography.Text type="secondary">-</Typography.Text>;
+                      if (ch.provider === 'codex') return ch.models.length;
                       const priced = ch.models.filter((m) => ch.prices[m]).length;
                       return (
                         <Tooltip title={t.aiSettings.pricedCount(priced)}>
@@ -910,9 +929,9 @@ export function AiSettingsPage() {
                     >
                       <ModelInput options={modelOptions(defaultChannel)} placeholder={t.aiSettings.pickOrType} />
                     </Form.Item>
-                    {isOpenAI(defaultChannel?.provider) ? (
+                    {usesOpenAIEffort(defaultChannel?.provider) ? (
                       <Form.Item name="openaiEffort" label={t.aiSettings.effort} extra={t.aiSettings.openaiEffortExtra} style={{ marginBottom: 0 }}>
-                        <Segmented options={[{ value: '', label: t.aiSettings.default }, ...effortOptions('openai')]} />
+                        <Segmented options={[{ value: '', label: t.aiSettings.default }, ...effortOptions(defaultChannel?.provider ?? 'openai')]} />
                       </Form.Item>
                     ) : (
                       <Form.Item name="effort" label={t.aiSettings.effort} extra={t.aiSettings.effortExtra} style={{ marginBottom: 0 }}>
@@ -956,7 +975,7 @@ export function AiSettingsPage() {
                     <Form.Item
                       name="assistantEffort"
                       label={t.aiSettings.thinking}
-                      extra={isOpenAI(assistantChannel?.provider) ? undefined : t.aiSettings.thinkingExtra}
+                      extra={usesOpenAIEffort(assistantChannel?.provider) ? undefined : t.aiSettings.thinkingExtra}
                       style={{ marginBottom: 0 }}
                     >
                       <Segmented options={[{ value: '', label: t.aiSettings.default }, ...effortOptions(assistantChannel?.provider ?? 'anthropic')]} />

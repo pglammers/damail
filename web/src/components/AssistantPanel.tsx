@@ -53,6 +53,7 @@ type ModelOptions = {
 const EFFORTS: Record<AiProvider, AiEffort[]> = {
   anthropic: ['low', 'medium', 'high', 'xhigh', 'max'],
   openai: ['low', 'medium', 'high'],
+  codex: ['low', 'medium', 'high', 'xhigh', 'max'],
   'openai-responses': ['low', 'medium', 'high'],
 };
 // 下拉的值是「渠道 id + 分隔符 + 模型名」，空串表示用模型配置里的默认

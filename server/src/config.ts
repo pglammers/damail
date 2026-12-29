@@ -158,6 +158,7 @@ export const config = {
   host: env.HOST ?? '0.0.0.0',
   databaseUrl: env.DATABASE_URL ?? 'postgres://damail:damail@127.0.0.1:55434/damail',
   dataDir,
+  codexHome: path.join(dataDir, 'codex'),
   rawDir: path.join(dataDir, 'raw'),
   uploadDir: path.join(dataDir, 'uploads'),
   masterKey: loadMasterKey(),

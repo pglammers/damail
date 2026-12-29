@@ -5,5 +5,7 @@ import type { AiConfig } from '../services/ai.js';
  * Anthropic 必须有 API Key；OpenAI 兼容接口必须有 Base URL，Key 可以不填（如本机的 Ollama）
  */
 export function channelUsable(c: Pick<AiConfig, 'provider' | 'apiKey' | 'baseUrl'>) {
+  // Codex CLI 在服务器上登录，渠道本身不需要 URL 和 Key。
+  if (c.provider === 'codex') return true;
   return Boolean(c.provider === 'anthropic' ? c.apiKey : c.baseUrl);
 }

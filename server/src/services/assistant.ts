@@ -6,10 +6,11 @@ import type { AuthContext } from '../auth/index.js';
 import { db } from '../db/index.js';
 import type { AssistantUsage } from '../db/schema.js';
 import { intlLocale, L } from '../i18n/index.js';
+import { codexText } from './codex.js';
 import { prompt } from './catalog.js';
 import { ActionError } from './actions.js';
 import { AiError, anthropicClient, CATEGORIES, getAssistantAiConfig, openaiClient, openaiErrorMessage, type AssistantOverride } from './ai.js';
-import { acquireAiSlot, noteAiSuccess, noteRateLimited, parseRetryAfter } from './ai-limit.js';
+import { acquireAiSlot, noteAiSuccess, noteRateLimited, parseRetryAfter, RateLimitError } from './ai-limit.js';
 import { costOf, recordAiRequest, setAnthropicUsage, setOpenAIResponsesUsage, setOpenAIUsage, type AiUsage } from './ai-usage.js';
 
 // session：同一个对话的每一轮用同一个值，供按会话路由的网关（如 OpenCode Go）使用
@@ -282,7 +283,7 @@ async function systemPrompt() {
   });
 }
 
-// ---- 两种接口的对话循环 ----
+// ---- 各服务商的对话循环 ----
 
 type Emit = (e: AssistantEvent) => void;
 
@@ -324,6 +325,7 @@ export async function runAssistant(
   const totals: Totals = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cost: null, durationMs: 0, rounds: 0, priced: true };
   try {
     if (c.provider === 'anthropic') await loopAnthropic(c, auth, system, turns, emit, signal, totals);
+    else if (c.provider === 'codex') await loopCodex(c, auth, system, turns, emit, signal, totals);
     else if (c.provider === 'openai-responses') await loopOpenAIResponses(c, auth, system, turns, emit, signal, totals);
     else await loopOpenAI(c, auth, system, turns, emit, signal, totals);
   } finally {
@@ -349,6 +351,39 @@ async function execTool(auth: AuthContext, id: string, name: string, input: unkn
       err instanceof z.ZodError ? L(`参数不对：${err.issues[0]?.message}`, `Invalid arguments: ${err.issues[0]?.message}`) : errorMessage(err);
     emit({ type: 'tool_done', id, ok: false, summary: message });
     return { ok: false, content: JSON.stringify({ error: message }) };
+  }
+}
+
+/** CLI 自己驱动工具循环，用量是整轮累计值。草稿可能已经提交，出错时不重放请求。 */
+async function loopCodex(c: AssistantConfig, auth: AuthContext, system: string, turns: ChatTurn[], emit: Emit, signal: AbortSignal, totals: Totals) {
+  const release = await acquireAiSlot(c, signal);
+  const started = Date.now();
+  const usage: AiUsage = {};
+  let firstAt: number | null = null;
+  let calls = 0;
+  try {
+    await codexText(c, system, turns.at(-1)!.content, usage, {
+      signal,
+      history: turns.slice(0, -1),
+      tools: Object.entries(tools).map(([name, t]) => ({ name, description: t.description, inputSchema: z.toJSONSchema(t.schema) })),
+      call(id, name, input) {
+        if (++calls > MAX_ROUNDS) throw new AiError(L('工具调用次数达到上限', 'Tool call limit reached'));
+        return execTool(auth, id, name, input, emit);
+      },
+      text(delta) {
+        firstAt ??= Date.now();
+        emit({ type: 'text', delta });
+      },
+    });
+    noteAiSuccess(c.channelId);
+    await recordAiRequest(c, 'assistant', { started, usage });
+  } catch (err) {
+    if (err instanceof RateLimitError) noteRateLimited(c.channelId, err.retryAfterMs);
+    await recordAiRequest(c, 'assistant', { started, usage, error: signal.aborted ? L('已中止', 'Aborted') : (err as Error).message });
+    if (!signal.aborted) throw err;
+  } finally {
+    release();
+    addRound(totals, c, usage, started, firstAt);
   }
 }
 
