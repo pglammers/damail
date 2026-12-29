@@ -37,6 +37,7 @@ export type AssistantEvent =
   | ({ type: 'usage' } & AssistantUsage)
   | { type: 'tool'; id: string; name: string; label: string }
   | { type: 'tool_done'; id: string; ok: boolean; summary: string; draftId?: number }
+  | { type: 'tool_budget'; used: number; limit: number }
   | { type: 'done' }
   | { type: 'error'; message: string };
 
@@ -360,15 +361,25 @@ async function loopCodex(c: AssistantConfig, auth: AuthContext, system: string, 
   const started = Date.now();
   const usage: AiUsage = {};
   let firstAt: number | null = null;
+  // CLI 在一次请求中自行调用工具，按调用次数计数，与其他渠道的对话轮数无关。
+  const { limit, warnAt } = c.codexTools;
   let calls = 0;
+  const finish = 'No tool calls remain. Answer now using the results already obtained. Mention any gaps and do not request more tools.';
+  const instructions = system + `\nUse only the tools needed to answer. You have at most ${limit} tool calls for this reply. Stop when you have enough evidence.`;
   try {
-    await codexText(c, system, turns.at(-1)!.content, usage, {
+    await codexText(c, instructions, turns.at(-1)!.content, usage, {
       signal,
       history: turns.slice(0, -1),
       tools: Object.entries(tools).map(([name, t]) => ({ name, description: t.description, inputSchema: z.toJSONSchema(t.schema) })),
-      call(id, name, input) {
-        if (++calls > MAX_ROUNDS) throw new AiError(L('工具调用次数达到上限', 'Tool call limit reached'));
-        return execTool(auth, id, name, input, emit);
+      async call(id, name, input) {
+        // 并行请求可能已在路上。拒绝超额调用，保留当前线程的工具结果，让模型继续回答。
+        if (calls >= limit) return { ok: false, content: finish };
+        const used = ++calls;
+        const result = await execTool(auth, id, name, input, emit);
+        if (used !== warnAt && used !== limit) return result;
+        emit({ type: 'tool_budget', used, limit });
+        const notice = used === limit ? finish : `Only ${limit - used} tool calls remain. Wrap up soon using the evidence gathered.`;
+        return { ...result, notice };
       },
       text(delta) {
         firstAt ??= Date.now();

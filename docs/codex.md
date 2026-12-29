@@ -30,4 +30,10 @@ For a non-Docker setup, install `@openai/codex@0.180.0` on the server’s PATH a
 
 DaMail launches `codex app-server` over standard input and output for each request. It checks for a ChatGPT login and requires an isolated, ephemeral thread. Background requests have no tools. The assistant gets only DaMail’s existing tools and draft approval rules. Earlier CLI versions may lack the isolation feature. If the check fails, the request stops without falling back to an API key.
 
+## Assistant tool calls
+
+Under **AI → Models → AI assistant**, set **Call limit** (2–500, default 100) and **Warn at** (default 80, below the limit). Each reply starts with a fresh allowance. An attempted search, message read or draft counts once, even if it fails. Larger limits can consume more subscription quota.
+
+At the warning threshold, the chat shows progress and asks the model to wrap up. The last allowed call still returns its result. DaMail then asks Codex to answer with the evidence it has and declines further calls without ending the conversation. These settings apply only to Codex CLI. The CLI timeout and ChatGPT usage limits still apply.
+
 To disconnect, disable or switch the channel, then run `docker compose exec app codex logout`. Removing a channel does not delete the server’s login.

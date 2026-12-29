@@ -277,6 +277,11 @@ export default function AssistantPanel({ open, expanded, username, onClose, onEx
               }}
             />
           )}
+          {streaming && m.toolLimit && (
+            <Typography.Text type="warning" role="status">
+              {t.assistant.toolBudget(steps.length, m.toolLimit)}
+            </Typography.Text>
+          )}
           {idle && (
             <Flex align="center" gap={8} className="assistant-pending">
               <span className="assistant-dots">

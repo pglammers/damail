@@ -65,6 +65,7 @@ export type AiSettings = {
   assistantChannelId: string | null;
   assistantModel: string | null;
   assistantEffort: Effort | null;
+  codexTools: { limit: number; warnAt: number };
   // 一键翻译的渠道和模型，null 表示跟随默认；目标语言是给模型看的语言名
   translateChannelId: string | null;
   translateModel: string | null;
@@ -106,6 +107,7 @@ const DEFAULT_SETTINGS: AiSettings = {
   assistantChannelId: null,
   assistantModel: null,
   assistantEffort: null,
+  codexTools: { limit: 100, warnAt: 80 },
   translateChannelId: null,
   translateModel: null,
   // 新装时按系统语言给默认值（见 getAiSettings）
@@ -210,7 +212,8 @@ export async function getAiSettings(): Promise<AiSettings> {
 
 /** 渠道的 apiKey 传 undefined 表示保持不变（按 id 对应已保存的渠道），传空字符串表示清除；headers 传 undefined 表示保持不变 */
 export async function saveAiSettings(
-  next: Omit<AiSettings, 'channels' | 'openaiEffort'> & {
+  next: Omit<AiSettings, 'channels' | 'openaiEffort' | 'codexTools'> & {
+    codexTools?: AiSettings['codexTools'];
     openaiEffort?: Effort | null;
     channels: Array<Omit<AiChannel, 'apiKey' | 'headers' | 'concurrency'> & { apiKey?: string; headers?: Record<string, string>; concurrency?: number | null }>;
   },
@@ -250,6 +253,7 @@ export async function saveAiSettings(
   const value = {
     ...next,
     openaiEffort: next.openaiEffort ?? null,
+    codexTools: next.codexTools ?? current.codexTools,
     channels,
     channelId,
     model,
@@ -332,15 +336,16 @@ export type AssistantOverride = { channelId?: string; model?: string; effort?: E
  */
 export async function getAssistantAiConfig(override: AssistantOverride = {}) {
   const s = await getAiSettings();
+  const options = { effort: override.effort ?? s.assistantEffort, codexTools: s.codexTools };
   if (override.model) {
     const picked = s.channels.find((c) => c.id === override.channelId);
     if (!picked) throw new AiError(t().ai.errors.channelMissing);
     // 对话框只能临时选择列表项，旧缓存里的选项移除后使用当前助手配置。
     if (picked.models.includes(override.model)) {
-      return { ...resolve(s, picked.id, override.model), effort: override.effort ?? s.assistantEffort };
+      return { ...resolve(s, picked.id, override.model), ...options };
     }
   }
-  return { ...resolveSecondary(s, s.assistantChannelId, s.assistantModel), effort: override.effort ?? s.assistantEffort };
+  return { ...resolveSecondary(s, s.assistantChannelId, s.assistantModel), ...options };
 }
 
 /** 翻译和助手使用相同的渠道、模型回退规则。 */

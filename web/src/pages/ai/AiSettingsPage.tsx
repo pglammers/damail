@@ -55,6 +55,7 @@ type FormValues = ModelFields & {
   openaiEffort: AiEffort | '';
   // '' 表示服务商默认
   assistantEffort: AiEffort | '';
+  codexTools: AiSettings['codexTools'];
   translateLanguage: string;
 };
 
@@ -625,6 +626,7 @@ export function AiSettingsPage() {
       assistantChannelId: assistantChannelId ?? '',
       assistantModel: assistantModel ?? '',
       assistantEffort: assistantEffort ?? '',
+      codexTools: settings.data.codexTools,
       translateChannelId: translateChannelId ?? '',
       translateModel: translateModel ?? '',
       translateLanguage,
@@ -980,6 +982,37 @@ export function AiSettingsPage() {
                     >
                       <Segmented options={[{ value: '', label: t.aiSettings.default }, ...effortOptions(assistantChannel?.provider ?? 'anthropic')]} />
                     </Form.Item>
+                    {channels.some((ch) => ch.provider === 'codex') && (
+                      <>
+                        <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 16 }}>
+                          {t.aiSettings.codexToolsDesc}
+                        </Typography.Paragraph>
+                        <Form.Item
+                          name={['codexTools', 'limit']}
+                          label={t.aiSettings.toolLimit}
+                          rules={[{ required: true, type: 'integer', min: 2, max: 500, message: t.aiSettings.toolLimitRange }]}
+                        >
+                          <InputNumber min={2} max={500} precision={0} />
+                        </Form.Item>
+                        <Form.Item
+                          name={['codexTools', 'warnAt']}
+                          label={t.aiSettings.toolWarning}
+                          dependencies={[['codexTools', 'limit']]}
+                          rules={[
+                            ({ getFieldValue }) => ({
+                              required: true,
+                              type: 'integer',
+                              min: 1,
+                              max: getFieldValue(['codexTools', 'limit']) - 1,
+                              message: t.aiSettings.toolWarningRange,
+                            }),
+                          ]}
+                          style={{ marginBottom: 0 }}
+                        >
+                          <InputNumber min={1} precision={0} />
+                        </Form.Item>
+                      </>
+                    )}
                   </Card>
                 </Col>
                 <Col xs={24} lg={12} xxl={8}>

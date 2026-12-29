@@ -99,7 +99,7 @@ export const assistantRoutes = new Hono<AppEnv>()
       const ac = new AbortController();
       stream.onAbort(() => ac.abort());
       const write = (e: StreamEvent) => {
-        if (!ac.signal.aborted) void stream.writeSSE({ data: JSON.stringify(e) });
+        if (!ac.signal.aborted) return stream.writeSSE({ data: JSON.stringify(e) });
       };
       write({ type: 'conversation', id: conv.id, title: conv.title });
 
@@ -157,6 +157,6 @@ export const assistantRoutes = new Hono<AppEnv>()
       if (steps.length) reply.steps = steps.map((s) => (s.status === 'running' ? { ...s, status: 'error', summary: '已停止' } : (s as AssistantStep)));
       await saveMessages(userId, conv.id, [...messages, reply]);
       await titling;
-      write({ type: 'done' });
+      await write({ type: 'done' });
     });
   });

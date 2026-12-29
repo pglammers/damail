@@ -32,6 +32,10 @@ function finish(text) {
   event('turn/completed', { turn: { status: 'completed' } });
 }
 let tools = [];
+const budget = mode === 'default-budget' ? [100, 80] : mode === 'custom-budget' ? [3, 2] : null;
+function lookup(n) {
+  send({ id: 100 + n, method: 'item/tool/call', params: { threadId, callId: 't' + n, tool: 'list_accounts', arguments: {} } });
+}
 require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, method, params, result } = JSON.parse(line);
   const reply = (result) => send({ id, result });
@@ -47,6 +51,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   }
   if (method === 'turn/start') {
     reply({});
+    if (budget && tools.length) return lookup(1);
     if (mode === 'hang') return;
     if (mode === 'broken') return console.log('invalid protocol: secret');
     if (mode === 'forbidden' || tools.length) {
@@ -55,6 +60,21 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
     }
     assert.equal(params.effort, 'low');
     finish(JSON.stringify({ category: 'finance', priority: 'normal', summary: 'Test bill' }));
+  }
+  if (budget && id > 100 && result) {
+    const n = id - 100;
+    const [limit, warnAt] = budget;
+    assert.equal(result.success, n <= limit);
+    const [data, notice] = result.contentItems;
+    if (n > limit) {
+      assert.match(data.text, /Answer now/);
+      return finish('Answered from earlier results');
+    }
+    assert.match(data.text, /work@local.test/);
+    if (n === warnAt) assert.match(notice.text, /Wrap up/);
+    else if (n === limit) assert.match(notice.text, /Answer now/);
+    else assert.equal(notice, undefined);
+    return lookup(n + 1);
   }
   if (id === 8 && result) {
     assert.equal(result.success, true);
@@ -114,6 +134,36 @@ test('助手只调用 DaMail 工具，流式返回文字和用量', async () => 
   assert.match(body, /"type":"tool_done","id":"t","ok":true/);
   assert.match(body, /"type":"text","delta":"Accounts found"/);
   assert.match(body, /"type":"usage".*"outputTokens":5/);
+});
+
+async function checkBudget(limit: number, warnAt: number) {
+  const res = await call('admin/assistant/chat', { content: 'List accounts', channelId: channel.id, model: 'm' });
+  const body = await res.text();
+  assert.doesNotMatch(body, /"type":"error"/);
+  assert.equal(body.match(/"type":"tool_done"/g)?.length, limit);
+  assert.equal(body.match(/"type":"tool_budget"/g)?.length, 2);
+  for (const used of [warnAt, limit]) assert.ok(body.includes(JSON.stringify({ type: 'tool_budget', used, limit })));
+  assert.match(body, /"type":"text","delta":"Answered from earlier results"/);
+  assert.match(body, /"type":"done"/);
+}
+
+test('Codex 默认第 80 次提醒，第 100 次后不再执行工具，仍能回答', async () => {
+  mockCli('default-budget');
+  assert.equal((await call('admin/ai', settings, 'PUT')).status, 200);
+  await checkBudget(100, 80);
+});
+
+test('自定义调用上限和提醒次数，旧客户端保存时保留设置，每次回答重新计数', async () => {
+  mockCli('custom-budget');
+  const save = (limit: number, warnAt: number) => call('admin/ai', { ...settings, codexTools: { limit, warnAt } }, 'PUT');
+  for (const [limit, warnAt] of [[1, 1], [3, 0], [3, 3], [3, 4], [3, 1.5], [501, 80]]) {
+    assert.equal((await save(limit, warnAt)).status, 400);
+  }
+  assert.equal((await save(3, 2)).status, 200);
+  const saved = await call('admin/ai', settings, 'PUT');
+  assert.deepEqual(((await saved.json()) as { codexTools: unknown }).codexTools, { limit: 3, warnAt: 2 });
+  await checkBudget(3, 2);
+  await checkBudget(3, 2);
 });
 
 test('拒绝 API Key 登录、未隔离的 CLI、越权工具和损坏的响应，不暴露原文', async () => {

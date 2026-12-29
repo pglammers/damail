@@ -23,6 +23,7 @@ export type Msg = {
   content: string;
   context?: MsgContext;
   steps?: Step[];
+  toolLimit?: number;
   error?: string;
   model?: string;
   channelName?: string | null;
@@ -56,4 +57,5 @@ export type ServerEvent =
   | { type: 'tool_done'; id: string; ok: boolean; summary: string; draftId?: number }
   | ({ type: 'usage' } & Usage)
   | { type: 'error'; message: string }
+  | { type: 'tool_budget'; used: number; limit: number }
   | { type: 'done' };

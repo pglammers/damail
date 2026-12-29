@@ -126,6 +126,10 @@ const aiInput = z.object({
   assistantChannelId: z.string().nullish(),
   assistantModel: z.string().trim().max(200).nullish(),
   assistantEffort: z.enum(EFFORTS).nullish(),
+  codexTools: z
+    .object({ limit: z.number().int().min(2).max(500), warnAt: z.number().int().positive() })
+    .refine(({ limit, warnAt }) => warnAt < limit, { error: () => L('提醒次数必须小于上限', 'Warn before the tool call limit') })
+    .optional(),
   translateChannelId: z.string().nullish(),
   translateModel: z.string().trim().max(200).nullish(),
   translateLanguage: z.string().trim().max(50).default(''),

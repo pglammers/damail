@@ -33,6 +33,8 @@ export function applyEvent(m: Msg, e: ServerEvent): Msg {
       return { ...m, thinking: (m.thinking ?? '') + e.delta };
     case 'text':
       return { ...m, content: m.content + e.delta };
+    case 'tool_budget':
+      return { ...m, toolLimit: e.limit };
     case 'tool':
       return { ...m, steps: [...(m.steps ?? []), { id: e.id, label: e.label, status: 'running' }] };
     case 'tool_done':

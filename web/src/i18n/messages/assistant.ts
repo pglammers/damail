@@ -45,6 +45,8 @@ const zh = {
   thinkingProcess: '思考过程',
   openDrafts: '去审批草稿',
   processing: '正在处理',
+  toolBudget: (used: number, limit: number) =>
+    used >= limit ? '工具调用已达上限，正在根据已有结果回答…' : `已使用 ${used}/${limit} 次工具调用，接近上限`,
   stepsDone: (n: number, failed: number) => `完成了 ${n} 个步骤${failed ? `，${failed} 个失败` : ''}`,
   draftsCreated: (n: number) => `已生成 ${n} 份待审批草稿`,
   usage: {
@@ -120,6 +122,8 @@ const en: typeof zh = {
   thinkingProcess: 'Thinking',
   openDrafts: 'Review drafts',
   processing: 'Working',
+  toolBudget: (used: number, limit: number) =>
+    used >= limit ? 'Tool limit reached. Answering with the results so far…' : `Approaching the limit. Used ${used} of ${limit} tool calls.`,
   stepsDone: (n: number, failed: number) => `Completed ${n} ${n === 1 ? 'step' : 'steps'}${failed ? `, ${failed} failed` : ''}`,
   draftsCreated: (n: number) => `${n} ${n === 1 ? 'draft' : 'drafts'} awaiting approval`,
   usage: {

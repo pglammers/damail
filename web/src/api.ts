@@ -557,6 +557,7 @@ export type AiSettings = {
   assistantChannelId: string | null;
   assistantModel: string | null;
   assistantEffort: AiEffort | null;
+  codexTools: { limit: number; warnAt: number };
   translateChannelId: string | null;
   translateModel: string | null;
   translateLanguage: string;

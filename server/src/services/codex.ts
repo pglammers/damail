@@ -12,7 +12,7 @@ type Assistant = {
   signal: AbortSignal;
   history: ChatTurn[];
   tools: { name: string; description: string; inputSchema: unknown }[];
-  call: (id: string, name: string, input: unknown) => Promise<{ ok: boolean; content: string }>;
+  call: (id: string, name: string, input: unknown) => Promise<{ ok: boolean; content: string; notice?: string }>;
   text: (delta: string) => void;
 };
 
@@ -167,7 +167,9 @@ export function codexText(c: AiConfig, system: string, user: string, usage: AiUs
         // 只响应当前线程显式注册的 DaMail 工具，绝不批准其他请求。
         if (method !== 'item/tool/call' || p.threadId !== threadId || !assistant?.tools.some((tool) => tool.name === p.tool)) throw failed();
         const result = await assistant.call(p.callId, p.tool, p.arguments);
-        send({ id, result: { success: result.ok, contentItems: [{ type: 'inputText', text: result.content }] } });
+        const contentItems = [{ type: 'inputText', text: result.content }];
+        if (result.notice) contentItems.push({ type: 'inputText', text: result.notice });
+        send({ id, result: { success: result.ok, contentItems } });
         continue;
       }
       if (p?.threadId !== threadId) continue;
